@@ -1,95 +1,131 @@
-# RLChineseCheckers
-For IKT 460 (RL) base Chinese Checkers
+<div align="center">
 
+<p>
+<picture>
+  <source media="(prefers-color-scheme:dark)" srcset="assets/readme/wordmark-dark.svg">
+  <img src="assets/readme/wordmark-light.svg" width="480" alt="Chinese Checkers">
+</picture>
+</p>
 
-# Rules
-- each player starts with their colored pieces on one of the six points or corners of the star and attempts to race them all home into the opposite corner
-- Players take turns moving a single piece,
-  - either by moving one step in any direction to an adjacent empty space,
-  - or by jumping in one or any number of available consecutive hops over other single pieces.
-- A player may not combine hopping with a single-step move :: a move consists of one or the other.
-- ~~A pin maynot go into a 'coloured triangle' unless it is either its source or its destination~~ A pin may go into any coloured region, provided it is a valid move
-- There is no capturing
+**A reinforcement learning agent for Chinese Checkers with two to six players.<br>It came second of 24 teams in the course tournament at the University of Agder in May 2026.**
 
-## Multi system
+[Result](#tournament-result) · [How it plays](#how-it-plays) · [How it was trained](#how-it-was-trained) · [An idea that did not hold](#an-idea-that-did-not-hold) · [Run it](#run-it)
 
-game.py :: server side (run on terminal 1)
+<p>
+<picture>
+  <source media="(prefers-reduced-motion:reduce) and (prefers-color-scheme:dark)" srcset="assets/readme/replay-still-dark.svg">
+  <source media="(prefers-reduced-motion:reduce)" srcset="assets/readme/replay-still-light.svg">
+  <source media="(prefers-color-scheme:dark)" srcset="assets/readme/replay-dark.svg">
+  <img src="assets/readme/replay-light.svg" width="520" alt="A six-player tournament game replayed on a star-shaped board. The agent plays yellow and brings all ten pins home.">
+</picture>
+</p>
 
-player.py :: client side (run on terminal 2/3/4... Each terminal is a player.)
+<sub>Round 4, game 2 of the tournament, replayed from the [server log](tournament%2022%20Mai/games_round_4/game_616b4fbd-0012-43da-8a10-33e3d1f2ed31.log). The agent plays yellow. Six players, 283 moves.</sub>
 
-In game.py ::
-  Options are Create/Status/Quit
-  Typing Create + Enter - creates new game
-  Typing Status + Enter - shows status of games in current session
+</div>
 
-In player.py ::
-  Enter player name
-  Press Enter when you get message 'Press enter to send Start'
+## What it is
 
-  **You'll need to replace the code inside 'PLAYING LOGIC' to your own logic.**
+Each player starts with ten pins in one point of a star and races them to the opposite point, by single steps or by chains of jumps over other pins. Nothing is ever captured, so other players' pins are both obstacles and ladders.
 
+This repository holds the agent, its training code, the earlier attempts, and the full logs of the tournament. It was built for the course IKT460 Reinforcement Learning. The game engine, the server and the rules come from the course and were written by Rupsa Saha. Their original instructions are in [GAME.md](GAME.md).
 
-- You can see the scoring inside game.py
-- game log is stored in folder 'games'
-- get_state as player gives you access to game board, moves made by all players, timings, game status etc.
-- Change TURN_TIMEOUT_SEC and GAME_TIME_LIMIT_SEC accordingly for training. *Please let me know your average time taken per move and average total time to finish a game. Once I recieve responses from atleast 5 different teams, I will base the final values of these parameters accordingly.*
+## Tournament result
 
+<p>
+<picture>
+  <source media="(max-width:640px) and (prefers-color-scheme:dark)" srcset="assets/readme/standings-phone-dark.svg">
+  <source media="(max-width:640px) and (prefers-color-scheme:light)" srcset="assets/readme/standings-phone-light.svg">
+  <source media="(prefers-color-scheme:dark)" srcset="assets/readme/standings-dark.svg">
+  <img src="assets/readme/standings-light.svg" width="100%" alt="Average score per game, top ten. First 2,164. Second, this agent, 2,052. Third 1,964. Fourth 1,869. Tenth 1,522.">
+</picture>
+</p>
 
-## single system
-Designed to be played on a single system (no separate teams joining from separate systems)
+The agent played ten games as team "group 99", each with two to six players.
 
-Run : python checkers_main.py
+- **Six wins**, three losses and one game that nobody won.
+- **9.5 of 10 pins home on average**, the highest of all teams.
+- **1,000 points** go to the winner of a game, on top of points for pins, distance, moves and time.
 
-You'll be prompted to type 'assign' to assign a random colour (without the quotes)
+Every number can be recomputed from the round files in [`tournament 22 Mai`](tournament%2022%20Mai).
+
+## How it plays
+
+The server gives two seconds for a move. The agent keeps a ladder of methods and steps down when time runs out or something fails, so it always answers with a legal move.
+
+1. **Tree search with the network.** Monte Carlo tree search, guided by a residual network with 9 blocks of 96 filters. A small recurrent module adjusts the result.
+2. **A faster, batched search** with the same network.
+3. **The network alone**, without search.
+4. **A hand-written heuristic** that looks one move ahead.
+5. **A greedy rule**, and after that any legal move.
+
+After 70 moves of its own it asks the heuristic first, because the network tends to move back and forth when the board fills up. It stops itself at 1.6 seconds a move and at 90 per cent of its share of the game clock. The code is in [`multi system tournament/player.py`](multi%20system%20tournament/player.py).
+
+## How it was trained
+
+The first attempts used PPO. The versions after it follow AlphaZero.
+
+1. **Warm start.** The network first learns from games played by the heuristic, with noise added for variety.
+2. **Self-play.** It then plays itself, earlier versions of itself and the heuristic, and learns from what the search found.
+3. **More than two players.** The last runs draw the number of players for each game, from two to six, and learn from every seat at the table.
+
+The repository also has two other network designs, a [graph attention network](src/network/gateau.py) and a [transformer over pins](src/network/pin_transformer.py), and a [Gumbel search](src/search/gumbel_mcts.py) that needs fewer simulations.
+
+## An idea that did not hold
+
+Search-Conditioned Modulation (SCM) is a recurrent module with 367,000 parameters. It reads the search statistics after each turn, remembers them through the game, and nudges the network's move preferences. The question was whether it learns something useful about how a game is going.
+
+<p>
+<picture>
+  <source media="(max-width:640px) and (prefers-color-scheme:dark)" srcset="assets/readme/scm-phone-dark.svg">
+  <source media="(max-width:640px) and (prefers-color-scheme:light)" srcset="assets/readme/scm-phone-light.svg">
+  <source media="(prefers-color-scheme:dark)" srcset="assets/readme/scm-dark.svg">
+  <img src="assets/readme/scm-light.svg" width="100%" alt="Average pins home out of ten. Agent as trained 7.00. With SCM trained 7.53, untrained 7.59, neutral 7.42, with random noise 7.53.">
+</picture>
+</p>
+
+The agent did better with the module. It did just as well with an untrained copy of the module, or with plain random noise. The likely reason for the gain is that any small disturbance breaks the agent's fixed habits. In this test nothing showed that the trained module had learned something extra. The [full note](https://github.com/yasinhessnawi1/reinforcement-learning-on-chinese-checkers/blob/6ad8e86e4c08a22b25b95637f874e50a5fa9b04a/results_note.md) has every condition and test.
+
+## Run it
+
+```bash
+pip install -r requirements.txt
 ```
-Type 'exit' to exit. Type 'assign' and press enter for first player:
-```
-Again for the next player
-```
-Type 'assign' and press enter for second player:
+
+This starts a game between two copies of the agent on your own computer. The same network that played the tournament is included.
+
+```bash
+cd "multi system single machine minimal"
+python game.py                          # terminal 1, then type: create
+CC_HOST=127.0.0.1 python player.py      # terminals 2 and 3, one player each
 ```
 
-You'll see the updated ascii board on the commandline screen everytime there is a change.
+Each player asks for a name, and starts when you press Enter. Without PyTorch the agent still plays, with the heuristic alone. The version that ran on the day is in `multi system tournament`, and it also needs pandas and a file with the round's teams.
 
-Next prompt:
-```
-Type 'assign' and press enter for more players, else type 'start game':
+To train from the start:
+
+```bash
+python scripts/run_alphazero.py warmstart --num-games 5000
+python scripts/run_alphazero.py train --help
 ```
 
-Once you enter 'start_game', you'll see
-  - Tkinter version in a separate window
-  - *colour* 's current positions : format (pin_id, pin_axialindex) *list of (id, position) of that colour*
-  - If 'help_mode = True' under checkers_main.py, you'll be prompted:
-    - ```
-      Helpmode:Which pin will you move?:
-      ```
-    - Enter a pin number, e.g: 5
-    - ```
-      Possible moves: *list of possible axial positions that the given pin can go to*
-      ```
-    - ```
-      Need more help? Yes/No
-      ```
-    - If 'Yes'
-      - Helpmode continues
-    - If 'No', 
-      - ```
-        Enter *colour* 's Move: (pin_number, dest_axial):
-        ```
-      - enter the move **with** '(' ,')', eg: (2,66)
-      - If it was a valid move, see update on Ascii/Tkinter, and control moves to the next player.
-      - Else, current player's turn continues
-     
-  # ~~Current Limitations/Expected Changes~~ Updates
-  - ~~There is no logic implemented yet for checking if a player has won - Expect changes~~ Game terminates when 1 player wins. Game also terminates if all players excpet 1 Draw (have no possible valid moves).
-  - ~~Expect changes in Starting a Game/Assigning colours.~~
-  - ~~There is no logic implemented yet for storing moves made - Expect changes~~ Game moves are stored in game-specific log text file in folder games.
-  - ~~There is no logic implemented yet to indicate 'Pass' on a turn - Expect changes~~ No explicit 'Pass', but timeout implemented for a turn
-  - ~~There is no logic implemented yet to timeout a players turn - Expect changes~~ Timeout for total gameplay implemented
-  - ~~There is no logic implemented yet for scoring - Expect changes (will be based on time taken, total number of moves, number of pins successfully moved to opposite colour)~~ Scoring ::
-    - time score : max(0.0, 100.0 - time_taken_sec) // time_taken_sec is total time taken for all moves made by player, less total time, more time score
-    - move score : math.exp(-((move_count - 45) ** 2) / (2 * ((4 if move_count < 45 else 18) ** 2))) // move_count is total number of moves made by player.assymetrical Gaussian. max score if move_count around 45, penalized both for too few movements and too many movements.
-    - pin score : pins_in_goal * 100.0
-    - distance score :  max(0.0, 200.0 - total_dist) // total_dist is sum of min(distance(pin_not_in_goal, target_colour))
-    - total score : time score + move score + pin score + distance score
-  - ~~There is no logic implemented yet for maximum allowable time per game - Expect changes~~ See above
+The tests are in [`tests`](tests) and run with `python -m pytest tests`.
+
+## Where things are
+
+| Folder | Content |
+| --- | --- |
+| `src/env` | The board, legal moves and the encoding the network sees |
+| `src/network` | The networks and the SCM module |
+| `src/search` | Tree search: standard, batched and Gumbel |
+| `src/training` | PPO, warm start, self-play and SCM training |
+| `src/agents` | Greedy, heuristic and random players |
+| `scripts` | Training, matches between agents and checks |
+| `tournament 22 Mai` | Logs and scores of the tournament |
+| `single system`, `multi system …` | The course's game engine and server, with the agent as a player |
+
+## Limits
+
+- The tournament was one day and ten games per team, so the order of teams close together says little.
+- The SCM comparison used a greedy opponent and two players. It had one trained copy of the module, which was trained with an earlier version of the network.
+- Most checkpoints from training are not in the repository.
